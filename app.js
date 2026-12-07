@@ -40,6 +40,9 @@
 
   const GRID = 24;
   const SNAP_RADIUS = 18;
+  const COMPONENT_LABEL_DISTANCE = 26;
+  const COMPONENT_VALUE_DISTANCE = 38;
+  const COMPONENT_VOLTAGE_DISTANCE = 50;
 
   const byId = (id) => document.getElementById(id);
   const makeSvg = (name, attrs = {}) => {
@@ -71,18 +74,41 @@
     return getTerminalPositionFor(component, side);
   }
 
-  /**
-   * Finds the best snap center for a component being dragged:
-   * - Snaps endpoint-to-endpoint when a terminal is brought close to any other terminal
-   * - Snaps endpoint-to-wire when a terminal is brought close to any wire segment
-   * - Otherwise snaps to the 24px grid
-   */
+  function getComponentReadoutOffsets(component) {
+    const sinR = Math.abs(Math.sin(component.rotation * Math.PI / 180));
+    const sideways = sinR > 0.9;
+    const slanted = !sideways && sinR > 0.2;
+    const extraOffset = component.type === 'ground' ? 8 : slanted ? 16 : 0;
+
+    if (sideways) {
+      return {
+        sideways: true,
+        label: [26, -8],
+        value: [26, 4],
+        voltage: [26, 16]
+      };
+    }
+
+    return {
+      sideways: false,
+      label: [0, COMPONENT_LABEL_DISTANCE + extraOffset],
+      value: [0, COMPONENT_VALUE_DISTANCE + extraOffset],
+      voltage: [0, COMPONENT_VOLTAGE_DISTANCE + extraOffset]
+    };
+  }
+
+  function getComponentVoltageText(component) {
+    if (!latestSimulation) return '';
+    const branch = latestSimulation.branchRows.find((row) => row.id === component.id);
+    if (!branch || branch.voltage === null || !Number.isFinite(branch.voltage)) return '';
+    return `${formatNumber(Math.abs(branch.voltage) < 1e-9 ? 0 : Number(branch.voltage.toPrecision(5)))} V`;
+  }
+
   function findComponentSnapCenter(component, rawCenter) {
     let bestCenter = snapNode(rawCenter);
     let bestDist = SNAP_RADIUS;
     let snapTargetPoint = null;
 
-    // 1. Check endpoint-to-endpoint proximity against all other components/junctions
     for (const side of terminalSides(component)) {
       const termPos = getTerminalPositionFor(component, side, rawCenter.x, rawCenter.y);
       for (const other of state.components) {
@@ -103,7 +129,6 @@
       }
     }
 
-    // 2. Check endpoint-to-wire proximity (anywhere along any wire segment)
     if (!snapTargetPoint) {
       for (const side of terminalSides(component)) {
         const termPos = getTerminalPositionFor(component, side, rawCenter.x, rawCenter.y);
@@ -142,10 +167,6 @@
     ring.setAttribute('cy', point.y);
   }
 
-  /**
-   * When a component is dropped with a terminal lying on the interior of a wire,
-   * automatically splits that wire at the contact point and connects the terminal.
-   */
   function attachComponentToWires(component) {
     let attached = false;
     for (const side of terminalSides(component)) {
@@ -175,7 +196,6 @@
               attached = true;
             }
           } else {
-            // Split wire at exact contact point and connect directly to termId
             state.wires = state.wires.filter((w) => w.id !== wire.id);
             state.wires.push(
               { id: `w${state.nextId++}`, from: wire.from, to: termId },
@@ -283,21 +303,37 @@
   }
 
   function addComponentSymbol(group, component) {
-    const sinR = Math.abs(Math.sin(component.rotation * Math.PI / 180));
-    const sideways = sinR > 0.9;
-    const slanted = !sideways && sinR > 0.2;
-    const labelAt = component.type === 'ground' ? [0, 36] : sideways ? [Math.max(30, definitions[component.type].terminals - 6), -2] : slanted ? [0, 52] : [0, 31];
-    const valueAt = component.type === 'ground' ? [0, 50] : sideways ? [Math.max(30, definitions[component.type].terminals - 6), 11] : slanted ? [0, 65] : [0, 45];
+    const offsets = getComponentReadoutOffsets(component);
 
-    const label = makeSvg('text', { x: 0, y: 0, class: 'component-label', transform: `rotate(${-component.rotation}) translate(${labelAt[0]} ${labelAt[1]})` });
-    if (sideways) label.style.textAnchor = 'start';
+    const label = makeSvg('text', {
+      x: 0,
+      y: 0,
+      class: 'component-label',
+      transform: `rotate(${-component.rotation}) translate(${offsets.label[0]} ${offsets.label[1]})`
+    });
+    if (offsets.sideways) label.style.textAnchor = 'start';
     label.textContent = component.label;
 
-    const value = makeSvg('text', { x: 0, y: 0, class: 'component-value', transform: `rotate(${-component.rotation}) translate(${valueAt[0]} ${valueAt[1]})` });
-    if (sideways) value.style.textAnchor = 'start';
+    const value = makeSvg('text', {
+      x: 0,
+      y: 0,
+      class: 'component-value',
+      transform: `rotate(${-component.rotation}) translate(${offsets.value[0]} ${offsets.value[1]})`
+    });
+    if (offsets.sideways) value.style.textAnchor = 'start';
     if (component.type === 'battery') value.textContent = `${formatNumber(component.value)} V`;
     if (component.type === 'resistor' || component.type === 'lamp') value.textContent = `${formatNumber(component.value)} Ω`;
     if (component.type === 'switch') value.textContent = component.closed ? 'closed' : 'open';
+
+    const voltageText = getComponentVoltageText(component);
+    const voltageLabel = makeSvg('text', {
+      x: 0,
+      y: 0,
+      class: 'component-value',
+      transform: `rotate(${-component.rotation}) translate(${offsets.voltage[0]} ${offsets.voltage[1]})`
+    });
+    if (offsets.sideways) voltageLabel.style.textAnchor = 'start';
+    voltageLabel.textContent = voltageText ? `V = ${voltageText}` : '';
 
     const symbol = makeSvg('g', { class: `component-symbol${component.type === 'lamp' ? ' accent' : ''}` });
 
@@ -339,7 +375,7 @@
       }));
     }
 
-    group.append(symbol, label, value);
+    group.append(symbol, label, value, voltageLabel);
     if (component.type === 'switch') symbol.style.cursor = 'pointer';
   }
 
@@ -373,10 +409,10 @@
       const isGround = component.type === 'ground';
       const outline = makeSvg('rect', {
         class: 'selection-outline',
-        x: isGround ? -20 : -(definitions[component.type].terminals + 11),
+        x: isGround ? -24 : -(definitions[component.type].terminals + 11),
         y: isGround ? -8 : -27,
-        width: isGround ? 40 : (definitions[component.type].terminals + 11) * 2,
-        height: isGround ? 36 : 59,
+        width: isGround ? 48 : (definitions[component.type].terminals + 11) * 2,
+        height: isGround ? 56 : 86,
         rx: 5,
         fill: 'transparent',
         stroke: 'transparent',
@@ -513,7 +549,6 @@
     );
     if (!currents) return;
 
-    // Single crisp directional arrow at the midpoint of each active wire (reduced arrow clutter)
     for (const wire of state.wires) {
       const amount = currents.get(wire.id);
       if (!amount || Math.abs(amount) < 1e-9) continue;
@@ -639,6 +674,7 @@
   }
 
   function invalidateSimulation() {
+    const hadSimulation = hasValidSimulation || Boolean(latestSimulation);
     latestSimulation = null;
     hasValidSimulation = false;
     byId('node-label-layer').replaceChildren();
@@ -657,6 +693,7 @@
     wireLayer.querySelectorAll('.wire.current-flow').forEach((wire) => wire.classList.remove('current-flow'));
     wireLayer.querySelectorAll('.wire-arrow').forEach((arrow) => arrow.remove());
     resetCurrentGraph();
+    if (hadSimulation) renderComponents();
   }
 
   function clientToSvg(event) {
@@ -1001,10 +1038,6 @@
     }
   }
 
-  /**
-   * Renders node badges with a clear visual gap from the physical node point
-   * and smart quadrant placement so they do not cover wires or components.
-   */
   function renderNodeLabels(rows) {
     const layer = byId('node-label-layer');
     layer.replaceChildren();
@@ -1018,7 +1051,6 @@
       const height = 18;
       const gap = 22;
 
-      // Candidate offsets around the node point with a clear gap
       const candidates = [
         { dx: 0, dy: -gap },
         { dx: width * 0.65 + 10, dy: -gap * 0.75 },
@@ -1056,7 +1088,6 @@
         bottom: y + height / 2
       });
 
-      // Subtle leader line connecting the badge to the node point across the gap
       const angle = Math.atan2(y - point.y, x - point.x);
       const lineStart = { x: point.x + Math.cos(angle) * 6, y: point.y + Math.sin(angle) * 6 };
       const lineEnd = { x: x - Math.cos(angle) * (height * 0.45), y: y - Math.sin(angle) * (height * 0.45) };
@@ -1187,6 +1218,7 @@
       latestSimulation = result;
       hasValidSimulation = true;
       renderNodeLabels(result.nodeRows);
+      renderComponents();
       byId('result-voltage').textContent = result.sourceVoltages.length
         ? result.sourceVoltages.map((source) => `${source.label}: ${formatNumber(source.value)} V`).join(' · ')
         : '—';
@@ -1215,6 +1247,7 @@
       latestSimulation = null;
       hasValidSimulation = false;
       renderNodeLabels([]);
+      renderComponents();
       resetCurrentGraph();
       byId('sim-result').classList.add('hidden');
       byId('sim-indicator').className = 'sim-indicator error';

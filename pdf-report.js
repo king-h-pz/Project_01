@@ -14,7 +14,6 @@
       formatCurrent,
       formatVoltage,
       formatSignedCurrent,
-      wireRoutes,
       computeWireCurrents,
       statusMessage
     } = ctx;
@@ -173,7 +172,6 @@
       cursorY -= 14;
     }
 
-    // Full Schematic Circuit Diagram as shown in the web canvas
     if (realComponents().length || state.wires.length) {
       const panelHeight = 250;
       ensureSpace(panelHeight + 24);
@@ -216,7 +214,6 @@
 
       const wireCurrents = result ? computeWireCurrents(result.branchRows) : null;
 
-      // Draw wires & single directional arrow per active wire
       for (const wire of state.wires) {
         const pFrom = getTerminalPosition(wire.from);
         const pTo = getTerminalPosition(wire.to);
@@ -244,7 +241,6 @@
         }
       }
 
-      // Draw accurate component symbols
       for (const comp of realComponents()) {
         const strokeHex = comp.type === 'lamp' ? '#efbd6c' : '#d9e3e8';
         if (comp.type === 'battery') {
@@ -291,21 +287,18 @@
           addLine(g3a.x, g3a.y, g3b.x, g3b.y, strokeHex, 1.2);
         }
 
-        // Component label & value
-        const lblPos = mapPoint({ x: comp.x, y: comp.y + (comp.type === 'ground' ? 30 : 26) });
+        const lblPos = mapPoint({ x: comp.x, y: comp.y + (comp.type === 'ground' ? 28 : 24) });
         const valText = comp.type === 'battery' ? `${formatNumber(comp.value)}V`
           : (comp.type === 'resistor' || comp.type === 'lamp') ? `${formatNumber(comp.value)} ohm`
           : comp.type === 'switch' ? (comp.closed ? 'closed' : 'open') : '';
         addText(lblPos.x - 14, lblPos.y, `${comp.label}${valText ? ' ' + valText : ''}`, 6.5, '#bac6cf', true, 70);
 
-        // Terminals
         for (const side of terminalSides(comp)) {
           const tp = mapPoint(getTerminalPosition(terminalId(comp, side)));
           addCircle(tp.x, tp.y, 2.3, '#65e2bd', false);
         }
       }
 
-      // Draw Node Badges with voltage annotations
       if (result && result.nodeRows) {
         for (const node of result.nodeRows) {
           const pt = getTerminalPosition(node.terminals[0]);
@@ -324,7 +317,6 @@
       cursorY = panelY - 18;
     }
 
-    // Branch Current Bar Chart (if solved)
     if (result && result.branchRows.length) {
       const chartHeight = 96;
       ensureSpace(chartHeight + 24);
@@ -389,26 +381,13 @@
         : component.type === 'ground'
           ? '0 V reference'
           : `${formatNumber(component.value)} ${definitions[component.type].unit}`;
-      return [component.label, definitions[component.type].name, detail, `${Math.round(component.x)}, ${Math.round(component.y)} @ ${component.rotation} deg`];
+      return [component.label, definitions[component.type].name, detail];
     });
     drawTable('Circuit Components', [
-      { label: 'Label', width: 95 },
-      { label: 'Type', width: 150 },
-      { label: 'Value / State', width: 150 },
-      { label: 'Position / Rotation', width: 116 }
+      { label: 'Label', width: 120 },
+      { label: 'Type', width: 195 },
+      { label: 'Value / State', width: 196 }
     ], componentRows);
-
-    const terminalName = (id) => {
-      const [componentId, side] = id.split(':');
-      const comp = componentById(componentId);
-      if (!comp) return id;
-      return comp.type === 'junction' ? `Junction (${Math.round(comp.x)}, ${Math.round(comp.y)})` : `${comp.label}.${side}`;
-    };
-    drawTable('Wire Connections', [
-      { label: 'Wire', width: 75 },
-      { label: 'From', width: 218 },
-      { label: 'To', width: 218 }
-    ], state.wires.map((wire) => [wire.id, terminalName(wire.from), terminalName(wire.to)]));
 
     closePage();
 

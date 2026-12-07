@@ -91,12 +91,6 @@
     return { dist: Math.hypot(p.x - proj.x, p.y - proj.y), proj, t };
   }
 
-  /**
-   * Computes all electrical connections:
-   * 1. Explicit wires
-   * 2. Terminals whose endpoints touch or are brought close together (< 6px)
-   * 3. Component terminals touching or sitting directly on any wire segment (< 6px)
-   */
   function getConnectivityLinks(state, getTerminalPosition, terminalSides, terminalId) {
     const links = state.wires.map((wire) => [wire.from, wire.to]);
     const allTerminals = [];
@@ -109,7 +103,6 @@
       }
     }
 
-    // 1. Endpoint-to-endpoint proximity (< 6px tolerance)
     for (let i = 0; i < allTerminals.length; i++) {
       for (let j = i + 1; j < allTerminals.length; j++) {
         if (allTerminals[i].component.id === allTerminals[j].component.id) continue;
@@ -123,7 +116,6 @@
       }
     }
 
-    // 2. Terminal-on-wire segment contact (< 6px tolerance)
     for (const term of allTerminals) {
       for (const wire of state.wires) {
         if (wire.from === term.id || wire.to === term.id) continue;
@@ -259,7 +251,6 @@
       nodeTerminals.get(node).push(terminal);
     }
 
-    // Filter out isolated unused junctions from node labels, while keeping every true electrical node
     const nodeRows = nodes
       .filter((node) => {
         const terms = nodeTerminals.get(node);
